@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 주식 분석 앱</title>
+    <!-- 화면을 꾸며주는 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React 필수 파일 -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- 코드를 번역해주는 Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-gray-100">
+    <!-- 앱이 띄워질 공간 -->
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // ==========================================
+        // 이 부분에 제가 처음에 만들어드렸던 
+        // App 컴포넌트 코드를 그대로 붙여넣어 주세요!
+        // ==========================================
+      import React, { useState, useRef, useEffect } from 'react';
+
+// 공통으로 사용할 아이콘 컴포넌트들 (SVG)
+const SearchIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="11" cy="11" r="8"></circle>
+    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+  </svg>
+);
+
+const TrendingUpIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
+    <polyline points="17 6 23 6 23 12"></polyline>
+  </svg>
+);
+
+const BuildingIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+    <path d="M9 22v-4h6v4"></path>
+    <path d="M8 6h.01"></path>
+    <path d="M16 6h.01"></path>
+    <path d="M12 6h.01"></path>
+    <path d="M12 10h.01"></path>
+    <path d="M12 14h.01"></path>
+    <path d="M16 10h.01"></path>
+    <path d="M16 14h.01"></path>
+    <path d="M8 10h.01"></path>
+    <path d="M8 14h.01"></path>
+  </svg>
+);
+
+const NewsIcon = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"></path>
+    <path d="M18 14h-8"></path>
+    <path d="M15 18h-5"></path>
+    <path d="M10 6h8v4h-8V6Z"></path>
+  </svg>
+);
+
+const Spinner = () => (
+  <svg className="animate-spin h-6 w-6 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+  </svg>
+);
+
+export default function StockAnalyzer() {
+  const [tickerInput, setTickerInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [stockData, setStockData] = useState(null);
+  const [error, setError] = useState('');
+
+  // Gemini API 호출 함수 (지수 백오프 재시도 로직 포함)
+  const fetchWithRetry = async (url, options, maxRetries = 3) => {
+    let retries = 0;
+    while (retries < maxRetries) {
+      try {
+        const response = await fetch(url, options);
+        if (response.status === 429) {
+          retries++;
+          const delay = Math.pow(2, retries) * 1000;
+          await new Promise(res => setTimeout(res, delay));
+          continue;
+        }
+        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+        return await response.json();
+      } catch (err) {
+        if (retries === maxRetries - 1) throw err;
+        retries++;
+        await new Promise(res => setTimeout(res, Math.pow(2, retries) * 1000));
+      }
+    }
+  };
+
+  const handleAnalyze = async (e) => {
+    e.preventDefault();
+    if (!tickerInput.trim()) return;
+
+    setLoading(true);
+    setError('');
+    setStockData(null);
+
+    const apiKey = ""; // API Key는 환경에서 자동으로 주입됩니다.
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+    const systemPrompt = `당신은 세계 최고의 금융 애널리스트입니다. 구글 검색을 활용하여 사용자가 입력한 주식 티커나 종목명에 대한 최신 정보를 수집하고 분석합니다.
+반드시 아래 JSON 형식에 맞춰 응답하세요. 마크다운 코드블록이나 다른 설명 없이 오직 JSON만 출력해야 합니다.
+
+{
+  "ticker": "입력받은 티커",
+  "companyName": "회사 공식 명칭",
+  "overview": "회사의 비즈니스 모델, 주요 제품 및 서비스에 대한 상세하고 이해하기 쉬운 설명 (3-4문장)",
+  "news": [
+    {
+      "title": "최신 뉴스 헤드라인",
+      "summary": "뉴스 요약 (1-2문장)",
+      "date": "YYYY-MM-DD 또는 'N시간 전'"
+    }
+  ],
+  "outlook": "최신 실적, 거시경제 상황, 애널리스트 의견을 종합한 구체적이고 논리적인 주가 전망 (4-5문장)"
+}
+
+만약 검색할 수 없는 종목이라면 아래와 같이 응답하세요.
+{
+  "error": "해당 종목을 찾을 수 없습니다. 티커나 종목명을 정확히 입력해주세요."
+}`;
+
+    const payload = {
+      contents: [{ parts: [{ text: `주식 티커 또는 종목명: ${tickerInput}` }] }],
+      tools: [{ google_search: {} }], // 구글 검색 도구 활성화 (실시간 데이터)
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+    };
+
+    try {
+      const data = await fetchWithRetry(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const candidate = data.candidates?.[0];
+      if (candidate?.content?.parts?.[0]?.text) {
+        let text = candidate.content.parts[0].text;
+        
+        // 마크다운 백틱 및 불필요한 텍스트 제거하고 JSON 추출
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (parsed.error) {
+            setError(parsed.error);
+          } else {
+            setStockData(parsed);
+          }
+        } else {
+          setError("데이터를 분석하는 중 오류가 발생했습니다. 다시 시도해주세요.");
+        }
+      } else {
+        setError("검색 결과를 가져오지 못했습니다.");
+      }
+    } catch (err) {
+      setError("서버 통신 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex justify-center font-sans">
+      <div className="w-full max-w-md bg-white sm:my-10 sm:rounded-[2rem] sm:shadow-2xl overflow-hidden flex flex-col relative sm:h-[850px]">
+        
+        {/* Header */}
+        <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 pt-12 sm:pt-8 text-white rounded-b-3xl shadow-md z-10 shrink-0">
+          <h1 className="text-2xl font-bold mb-2 tracking-tight">AI 주식 분석기</h1>
+          <p className="text-blue-100 text-sm mb-6">티커나 종목명을 입력하면 AI가 분석해 드립니다.</p>
+          
+          <form onSubmit={handleAnalyze} className="relative">
+            <input
+              type="text"
+              value={tickerInput}
+              onChange={(e) => setTickerInput(e.target.value)}
+              placeholder="예: AAPL, 테슬라, 카카오"
+              className="w-full bg-white/20 border border-white/30 text-white placeholder-white/70 rounded-2xl py-4 pl-5 pr-14 outline-none focus:bg-white/30 transition-all text-lg shadow-inner backdrop-blur-sm"
+              disabled={loading}
+            />
+            <button 
+              type="submit" 
+              disabled={loading || !tickerInput.trim()}
+              className="absolute right-2 top-2 bottom-2 bg-white text-blue-600 p-3 rounded-xl hover:bg-blue-50 transition-colors disabled:opacity-50 flex items-center justify-center"
+            >
+              {loading ? <Spinner /> : <SearchIcon />}
+            </button>
+          </form>
+        </div>
+
+        {/* Content Area */}
+        <div className="flex-1 overflow-y-auto bg-slate-50 p-5 space-y-6 pb-20">
+          
+          {/* Loading State */}
+          {loading && (
+            <div className="flex flex-col items-center justify-center h-48 space-y-4 animate-pulse">
+              <div className="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+              <p className="text-slate-500 font-medium">최신 데이터를 검색하고 분석 중입니다...</p>
+            </div>
+          )}
+
+          {/* Error State */}
+          {error && !loading && (
+            <div className="bg-red-50 border border-red-200 text-red-600 p-4 rounded-2xl flex items-start space-x-3">
+              <svg className="w-6 h-6 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <p className="text-sm font-medium">{error}</p>
+            </div>
+          )}
+
+          {/* Data State */}
+          {stockData && !loading && (
+            <div className="space-y-5 animate-fade-in-up">
+              
+              {/* Company Header */}
+              <div className="flex items-end justify-between border-b border-slate-200 pb-3">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-800">{stockData.companyName}</h2>
+                  <p className="text-slate-500 font-medium">{stockData.ticker.toUpperCase()}</p>
+                </div>
+              </div>
+
+              {/* Company Overview Card */}
+              <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                <div className="flex items-center space-x-2 mb-3 text-indigo-600">
+                  <BuildingIcon />
+                  <h3 className="font-bold text-lg text-slate-800">어떤 회사인가요?</h3>
+                </div>
+                <p className="text-slate-600 leading-relaxed text-sm">
+                  {stockData.overview}
+                </p>
+              </div>
+
+              {/* Outlook Card */}
+              <div className="bg-gradient-to-br from-blue-50 to-indigo-50 p-5 rounded-2xl shadow-sm border border-blue-100">
+                <div className="flex items-center space-x-2 mb-3 text-blue-600">
+                  <TrendingUpIcon />
+                  <h3 className="font-bold text-lg text-slate-800">AI 주가 전망</h3>
+                </div>
+                <p className="text-slate-700 leading-relaxed text-sm font-medium">
+                  {stockData.outlook}
+                </p>
+              </div>
+
+              {/* News Card */}
+              <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                <div className="flex items-center space-x-2 mb-4 text-emerald-600">
+                  <NewsIcon />
+                  <h3 className="font-bold text-lg text-slate-800">최신 관련 뉴스</h3>
+                </div>
+                
+                <div className="space-y-4">
+                  {stockData.news && stockData.news.length > 0 ? (
+                    stockData.news.map((newsItem, index) => (
+                      <div key={index} className="border-l-4 border-emerald-400 pl-4 py-1">
+                        <h4 className="text-slate-800 font-semibold text-sm line-clamp-2 mb-1">
+                          {newsItem.title}
+                        </h4>
+                        <p className="text-slate-500 text-xs mb-1 line-clamp-2">
+                          {newsItem.summary}
+                        </p>
+                        <span className="text-slate-400 text-[10px] font-medium bg-slate-100 px-2 py-0.5 rounded-full">
+                          {newsItem.date}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-slate-500 text-sm">관련 뉴스를 찾을 수 없습니다.</p>
+                  )}
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* Initial Empty State Guide */}
+          {!stockData && !loading && !error && (
+            <div className="h-full flex flex-col items-center justify-center text-center mt-20 opacity-60">
+              <div className="bg-slate-200 p-4 rounded-full mb-4">
+                <SearchIcon className="w-8 h-8 text-slate-500" />
+              </div>
+              <p className="text-slate-500 font-medium">궁금한 주식의 티커나<br/>이름을 검색해보세요.</p>
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* Global Style for animations */}
+      <style>{`
+        @keyframes fadeInUp {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in-up {
+          animation: fadeInUp 0.4s ease-out forwards;
+        }
+      `}</style>
+    </div>
+  );
+}
+
+        // ==========================================
+        
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
